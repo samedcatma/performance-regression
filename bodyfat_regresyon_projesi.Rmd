@@ -1,0 +1,368 @@
+---
+# Authors:    Samed Çatma    - 173323010
+editor_options: 
+  markdown: 
+    wrap: sentence
+---
+
+```{r}
+set.seed(123)
+```
+
+```{r}
+library(readr)   # Metin tabanlı düz dosyaları okumaya yarar.(csv, txt)
+library(ggplot2) # Veri görselleştirme yapmak ve grafikler çizmek için en temel pakettir.
+library(dplyr)   # Veri setini filtreleme, sıralama, sütun seçme ve özetleme gibi veri manipülasyonu işlemleri için kullanılır.
+library(broom)   # Summary çıktılarını düzenli ve temiz halde verir.
+library(ggpubr)  # Grafiklerin üzerine denklem eklemeye yarar.
+library(PerformanceAnalytics) # Süslü grafikler ve korelasyon matrisleri çizen bir paketi çağırır.
+```
+
+-   VERİ HAKKINDA BİLGİ
+
+Bu veri seti, toplamda 436 kişiye ait vücut ölçümlerini içerir.
+252 erkek ve 184 kadın katılımcının vücut ölçüleri derlenerek hazırlanmıştır.
+Veriden vücut yağ oranı, yaş, ağırlık, boy, boyun çevresi, göğüs çevresi ölçümlerini seçtik.
+
+```{r}
+library(readr)
+body_fat <- read_csv("C:/Users/User/Desktop/ders/Istatistik_3_sinif/1_donem/regresyon/regresyonodev/BodyFat - Extended.csv")
+View(body_fat)
+names(body_fat)
+body_fat <- body_fat[c("BodyFat","Age","Weight","Height","Neck","Chest")]
+```
+
+Korelasyon matrisi, değişkenler arasındaki ilişkinin yönünü ve gücünü belirlemektedir: 1'e yaklaştığında güçlü pozitiff ilişki var, -1'e yaklaştığında güçlü negatif ilişki var demektir.
+
+```{r}
+cor(body_fat)
+```
+
+-   KAYIP GÖZLEM (MISSING)
+
+```{r}
+set.seed(123)
+is.na(body_fat) 
+which(is.na(body_fat))
+```
+
+Hiç kayıp gözlem bulunamadı.
+
+Biz kendimiz kayıp gözlem ekleyebiliriz.
+
+```{r}
+set.seed(123)
+body_fat$Age[c(14,4,24,36)]= NA     # Age sütunun 14, 4, 24 ve 36'ıncı satır değerlerini NA yaptık.
+body_fat$Neck[c(44,144,244,344,404)]=NA
+body_fat$Chest[c(79,16,301,31)]=NA
+body_fat$Height[c(46,98,112,18)]=NA
+```
+
+Tekrar kontrol edelim:
+
+```{r}
+set.seed(123)
+View(body_fat)
+is.na(body_fat) 
+which(is.na(body_fat))
+sum(is.na(body_fat))
+# 17 adet NA elde edilmiş oldu.
+```
+
+```{r}
+set.seed(123)
+library(mice)
+md.pattern(body_fat)
+```
+
+-   md.pattern() ile hangi sütunda kaç tane NA değeri var görmüş olduk.
+
+-   419 adet gözlemde problem yok ve toplamda 17 gözlemde sorun var.
+
+-   Şimdi missingleri veriden atmak yerine, dolduralım;
+
+```{r}
+set.seed(123)
+imputed<-mice(body_fat,m=7)
+names(imputed)
+imputed$imp
+```
+-   Çıktımızda her NA için 7 farklı senaryo ürettik.
+
+```{r}
+set.seed(123)
+body_fat_imp<-complete(imputed,1)
+View(body_fat_imp)
+```
+-   Birinci senaryoyu seçtik verideki NA'ları 1'inci senaryoya göre doldurdu.
+
+
+-   Veri setinde NA kaldı mı bakalım.
+```{r}
+set.seed(123)
+md.pattern(body_fat_imp)
+```
+-   436 satırda da kayıp gözlem yoktur.
+-   Verileri doldurduk.
+
+-   Aykırı Değerlere Bakalım:
+```{r}
+set.seed(123)
+body_fat_merkezi=colMeans(body_fat_imp)
+body_fat_merkezi
+body_fat_cov= cov(body_fat_imp)
+body_fat_cov
+distance= mahalanobis(body_fat_imp, center = body_fat_merkezi, cov= body_fat_cov)
+distance
+cutoff= qchisq(p= 0.95, df=6)
+cutoff
+index= which(distance>cutoff)
+index
+length(index)
+```
+-   Sütunların orta noktasını bulduk.
+-   Kovaryans değerleri bize değişkenlerin doğru orantılı ilişki mi yoksa ters orantılı ilişkiye mi sahip olduğunu gösterir.
+-   mahalanobis fonksiyonu ortalamadan verilerin ne kadar saptığını bize verir.
+-   ki-kare kullanarak yüzde 95 güven düzeyi aldık. 6 tane değişkenimiz bulunuyor.
+-   cutoff bizim sınır değerimizdir.
+-   cutoff değerlerini aşan gözlemleri seçtik.
+
+
+-   Şimdi bu aykırı değerleri veri setimizden atıp yeni verimizi oluşturalım;
+```{r}
+set.seed(123)
+body_fat_imp[index,] # Veri setindeki aykırı değerlerin tablosunu verdi.
+body_fat_temiz= body_fat_imp[-index,] 
+View(body_fat_temiz)
+nrow(body_fat_imp) # 436
+nrow(body_fat_temiz) # 418 Demek ki 18 tane aykırı deger var
+```
+
+Yeni oluşturduğumuz verideki değişkenlerin arasındaki ilişkilere de bakalım;
+```{r}
+set.seed(123)
+cor(body_fat_temiz)
+```
+
+
+-  Eğitim-Test Parçalanması
+```{r}
+set.seed(123)
+model_data <- body_fat_temiz[c('Weight','Neck')]
+sampleIndex<-sample(1:nrow(model_data),size=0.8*nrow(model_data))
+trainset<-model_data[sampleIndex,]
+testset<-model_data[-sampleIndex,]
+nrow(trainset);nrow(testset)
+```
+
+```{r}
+chart.Correlation(trainset,histogram = TRUE,pch=19) #trainset içindeki tüm değişkenlerin 
+#birbiriyle olan ilişkisini gösteren dev bir matris çizer.
+# 0.89 korelasyon katsayısıdır 1'e yakın olduğundan güçlü pozitif ilişki vardır.
+# Sol alt köşedeki grafik ise siyah noktaların kırmızı çizgiden çok sapmadığını göstermektedir. Bu da güçlü
+# pozitif ilişkiyi doğrular. 
+# Sol üstteki grafik sağa çarpık. 
+# Sağ alttaki grafik ise iki tane tepe noktası bulunmakta. Bunun nedeni erkeklerin boyun çevresinin
+# kadınlarınkinden fazla olması olabilir.
+```
+
+-  Veriden iki değişken seçtiğimiz için yeni aykırı değerler oluşmuş olabilir.
+-  Tekrardan aykırı değer kontrolü yapalım.
+```{r}
+dist<-mahalanobis(trainset,center = colMeans(trainset), cov=cov(trainset))
+cutoff<-qchisq(p=0.95,df=2)
+ids<-which(dist>cutoff)
+trainsetrem<-trainset[-ids,]
+sum(nrow(ids))
+nrow(trainset) ; nrow(trainsetrem)
+```
+
+```{r}
+disttest <- mahalanobis(testset, center = colMeans(testset), cov = cov(testset))
+cutoff <- qchisq(p = 0.95, df = 2)
+idstest <- which(disttest > cutoff)
+testsetrem <- testset[-idstest, ] # İşte 'testsetrem' burada oluşuyor
+nrow(testset) ; nrow(testsetrem)
+
+```
+
+-  MODEL KURMA İŞLEMİ
+```{r}
+model1<-lm(Weight~Neck,data = trainset)
+model2<-lm(Weight~Neck,data = trainsetrem)
+summary(model1)
+summary(model2)
+```
+-  Bu kodda, Neck değişkenini kullanarak Weight değişkenini tahmin etmeye çalışan iki farklı lineer regresyon modeli oluşturulur ve bu modellerin performansını karşılaştırır.
+model2, aykırı değerlerin çıkarıldığı veri seti üzerinde oluşturulan bir model olduğu için, bu iki modelin performansını karşılaştırmak, aykırı değerlerin model üzerindeki etkisini değerlendirmek açısından önemlidir."Weight" değişkenini "Neck" değişkenine bağlı olarak iyi bir şekilde açıkladığını ve bu ilişkinin istatistiksel olarak anlamlı olduğunu gösterir.
+Modelin Adjusted R-squared değeri yüksek olduğundan, "Neck" değişkeninin "Weight" değişkenindeki varyansın büyük bir kısmını açıkladığı söylenebilir.
+
+
+```{r}
+AIC(model1)
+AIC(model2)
+
+BIC(model1)
+BIC(model2)
+```
+-  Düşük AIC ve BIC değerleri daha az karmaşıklık ve daha iyi model uyumunu gösterir.
+-  AIC ve BIC değerleri incelendiğinde model2'nin daha düşük olduğunu gördük, bundan dolayı model2 daha başarılıdır.
+
+```{r}
+model1Pred<-predict(model1,testset)
+model2Pred<-predict(model2,testsetrem)
+model1PredData<-data.frame("actuals"=testset$Weight,"predictions"=model1Pred) 
+model2PredData <- data.frame("actuals" = testsetrem$Weight,"predictions" = model2Pred)
+View(model1PredData)
+View(model2PredData)
+```
+
+```{r}
+model1Hata<-model1PredData$actuals-model1PredData$predictions
+model2Hata<-model2PredData$actuals-model2PredData$predictions
+mse1<-sum(model1Hata^2)/nrow(model1PredData)
+mse2<-sum(model2Hata^2)/nrow(model2PredData)
+mse1;mse2
+```
+
+MSE (Mean Squared Error), modelin yaptığı tahminler ile gerçek veriler arasındaki farkın karesini alarak hesaplanan bir hata ölçütüdür. Bir modelin MSE değeri ne kadar düşükse, o modelin performansı o kadar iyidir.
+
+Çalışmamızda elde edilen sonuçlara göre; Model 2'nin MSE değeri, Model 1'e göre daha düşüktür. Bu durum, aykırı değerlerin (outliers) veri setinden çıkarılmasının model performansını olumlu etkilediğini gösterir. Sonuç olarak Model 2, Model 1'e göre daha az hata yaparak daha isabetli tahminlerde bulunmuştur.
+
+```{r}
+library(caret)
+```
+
+```{r}
+R2(model1PredData$predictions,model1PredData$actuals)
+R2(model2PredData$predictions,model2PredData$actuals)
+```
+R2 değerlerine baktığımızda model2'nin başarı oranının daha yüksek olduğunu görmekteyiz.
+
+```{r}
+RMSE(model1PredData$predictions,model1PredData$actuals)
+RMSE(model2PredData$predictions,model2PredData$actuals)
+```
+RMSE (Root Mean Square) değerlerine de baktığımızda yine model 2'nin daha başarılı olduğunu görmekteyiz.
+
+```{r}
+MAE(model1PredData$predictions,model1PredData$actuals)
+MAE(model2PredData$predictions,model2PredData$actuals)
+```
+MAE (Mean Absolute Errors) ortalama mutlak hata değerleri de model2'nin daha düşük gelmektedir.
+
+
+
+Mean Absolute Percentage Error (MAPE)
+
+```{r}
+model1MAPE<-mean(abs(model1PredData$actuals-model1PredData$predictions)/model1PredData$actuals)
+model2MAPE<-mean(abs(model2PredData$actuals-model2PredData$predictions)/model2PredData$actuals)
+model1MAPE;model2MAPE
+```
+Model2’nin yüzdelik hatası daha düşük gelmiştir.
+
+
+
+ÇOKLU LİNEER REGRESYON
+
+```{r}
+body_fat2 <- read_csv("C:/Users/User/Desktop/ders/Istatistik_3_sinif/1_donem/regresyon/regresyonodev/BodyFat - Extended.csv")
+body_fat2 <- body_fat2[c('BodyFat','Weight','Abdomen','Biceps','Hip','Forearm','Wrist')]
+```
+
+```{r}
+set.seed(123)
+sampleIndex<-sample(1:nrow(body_fat2),size=0.8*nrow(body_fat2))
+trainset<-body_fat2[sampleIndex,]
+testset<-body_fat2[-sampleIndex,]
+```
+Veriyi %80 eğitim ve %20 test olarak ayırdık.
+
+
+```{r}
+names(trainset)
+set.seed(123)
+model3 = lm(BodyFat ~ Abdomen + Biceps , data=trainset)
+summary(model3)
+AIC(model3)
+```
+Aşamalı Regresyon (Stepwise Regression) ile de model deneyelim;
+
+```{r}
+model4 <- lm(BodyFat ~ . , data=trainset)
+model5 <- step(model4,
+               direction = "both",
+               trace = FALSE)
+
+summary(model5)
+AIC(model5)
+```
+İlk başta sadece kendi seçtiğimiz iki değişkenle (Karın ve Pazı) kurduğumuz model maalesef çok zayıf kaldı. Bu modelin açıklayıcılık oranı (R2) sadece %13 civarındaydı; yani vücut yağ oranındaki değişimi neredeyse hiç açıklayamıyordu. Ayrıca 'Pazı' değişkeni istatistiksel olarak anlamsız çıkmıştı.
+
+Ancak işi matematiksel algoritmaya (Stepwise yöntemine) bıraktığımızda çok daha güçlü bir tabloyla karşılaştık. Stepwise yöntemi; modele Ağırlık, Kalça, Önkol ve Bilek gibi kritik değişkenleri de ekleyerek modelin açıklayıcılık gücünü %13'ten %53'e fırlattı.
+
+Bu başarının en net kanıtı ise AIC değerleridir. İlk modelde 2350 olan hata skoru (AIC), bu yeni modelde 2142'ye kadar düşmüştür. Özetle; kafamıza göre seçtiğimiz model yerine, Stepwise algoritmasının önerdiği bu çoklu model, hem daha düşük hata yapması hem de gerçeği çok daha iyi yansıtması nedeniyle analizin kazananı olmuştur.
+
+
+```{r}
+par(mfrow=c(2,2))
+plot(model5)
+```
+
+-   MODEL VARSAYIMLARI
+
+-   Multicolinarity
+```{r}
+library(car)
+vif(model3)
+vif(model5)
+```
+Her bir bağımsız değişken için bir VIF değeri vardır.
+VIF değeri 1'e yakınsa, bağımsız değişkenler arasında çoklu doğrusallık sorunu yoktur.
+Genel olarak, VIF değeri 10'dan büyükse, bağımsız değişkenin diğer bağımsız değişkenlerle yüksek bir korelasyona sahip olduğu ve çoklu doğrusallık sorunu olabileceği düşünülür.
+Ancak, bu bir kural değil, daha çok bir kılavuzdur.
+VIF değerleri yüksek olan bağımsız değişkenlerin, modeldeki diğer bağımsız değişkenleriyle güçlü bir şekilde ilişkili olduğu ve bu durumun modelin güvenilirliğini azaltabileceği anlamına gelir.
+Bu durumda, modelin gözden geçirilmesi ve gerektiğinde düzenlenmesi gerekebilir.
+
+```{r}
+model6 <- update(model5, . ~ . - Weight)
+vif(model6)
+summary(model6)
+```
+
+-   Değişen Varyans Sorunu ( Breusch-Pagan Test )
+```{r}
+library(lmtest)
+bptest(model6)
+```
+H0: Modelde varyansın değişkenliği yoktur.
+H1: Modelde varyansın değişkenliği vardır.
+
+p değeri 0.0000000009897 < 0.05 olduğu için H0 hiptezini reddediyoruz yani modelde değişken varyans durumu söz konusudur.
+
+-   Normallik Knontrolü
+```{r}
+qqnorm(residuals(model6)) 
+qqline(residuals(model6))
+```
+
+Bu grafik, modelin kalıntılarının normal dağılıma uygun olup olmadığını görsel olarak değerlendirmenize yardımcı olur.
+Eğer noktalar çizgi üzerinde düzgün bir şekilde dağılmışsa, kalıntılar normal dağılıma yakınsar.
+
+```{r}
+hist(residuals(model6),xlab="Residuals",main="")
+```
+Model hatalarının histogramını çizdirdiğimizde hataların normal dağıldığını ve çan eğrisi şeklinde dağıldığını görmekteyiz.
+
+
+```{r}
+library(nortest)
+lillie.test(residuals(model6))
+```
+
+Veri setimizdeki gözlem sayısı 50'nin üzerinde (N > 300) olduğu için, büyük örneklemlerde aşırı hassasiyet gösteren Shapiro-Wilk testi yerine, bu örneklem büyüklüğüne daha uygun olan lillie.test normallik testi tercih edilmiştir.
+
+H0: Modelin artıkları (hataları) Normal Dağılıma UYMAKTADIR
+H1: Modelin artıkları (hataları) Normal Dağılıma UYMAMAKTADIR
+
