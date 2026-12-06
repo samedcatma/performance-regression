@@ -1,5 +1,5 @@
 ---
-# Authors:    Samed Çatma    - 173323010
+# Authors:    Samed Çatma 
 editor_options: 
   markdown: 
     wrap: sentence
